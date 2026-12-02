@@ -37,9 +37,13 @@ the reporter can log delivery errors without failing Playwright. Verify the run
 appears in Observer and that you can download `spaces-smoke.txt` (128 KiB) from
 the UI. To confirm Spaces handled the upload, find `attachment uploaded to S3`
 for `spaces-smoke.txt` in the processor logs and check that the logged object key
-exists in `observer-artifacts`. The generated `spaces-mosaic.png` fixture is
-larger than 100 KiB and also exercises S3 image thumbnails and full-size viewing.
+exists in `observer-artifacts`. The generated `spaces-mosaic.png` fixture
+exercises file-backed uploads, S3 image thumbnails, and full-size viewing.
 Attachments smaller than 100 KiB stay inline.
+
+Reporter 1.2.0 reads file-backed `path` attachments on the runner and sends
+their bytes. Its default limits are 10 MiB per attachment and 30 MiB total
+per test or step.
 
 ## Observer UI Scale-Out
 
