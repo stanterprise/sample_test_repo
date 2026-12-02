@@ -2,19 +2,38 @@
 
 Comprehensive test suite for testing the `stanterprise-playwright-reporter`.
 
-## Local reporter checkout
-
-The reporter dependency points to the sibling
-`../stanterprise-playwright-reporter` checkout. Install its dependencies and
-build it before installing this project:
+## Installation
 
 ```bash
-(cd ../stanterprise-playwright-reporter && npm install && npm run build)
-npm install
+npm ci
+npx playwright install --with-deps chromium
 ```
 
-Rebuild the reporter after changing its source. Use a published package
-version instead if the sibling checkout is not available.
+The reporter dependency uses the published `@stanterprise/playwright-reporter` package.
+
+## GitHub Actions verification
+
+The GitHub repository is `stanterprise/sample_test_repo` (the local directory is
+`PW_experiment`). Run **dispatch_workflow** from the Actions tab on the branch
+containing these changes.
+
+- Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the production
+  Observer ingestion key (at least 32 printable, non-whitespace ASCII characters).
+- Start with `execution_type=unsharded` and the default Playwright arguments:
+  `tests/ui/observer-ui-smoke.spec.ts tests/attachments.spec.ts --project=chromium`.
+  These run the focused UI test and three attachment tests. The screenshot test
+  also requires access to `https://example.com`.
+- Choose `execution_type=sharded` to distribute the same tests across the selected
+  number of jobs. All shards share one Observer run ID; workflow reruns use a new ID.
+- Results are sent over TLS to `grpc.observer.rocks:443`, marked `MARKER=gha-smoke`,
+  and linked to the workflow through `WORKFLOW_URL` metadata. JSON results and
+  attachments are retained as GitHub artifacts for seven days.
+
+Leaving the Playwright arguments empty runs the entire suite, including tests
+that intentionally fail. A green workflow confirms the selected tests passed;
+the reporter can log delivery errors without failing Playwright. Also verify the
+run appears in Observer and its attachments are present in the DO Spaces bucket
+`observer-artifacts` and can be opened in the UI.
 
 ## Observer UI Scale-Out
 
@@ -269,7 +288,7 @@ to match the smoke release's ingestion key. Do not commit the key.
 
 The reporter can be configured via environment variables:
 
-- `STANTERPRISE_GRPC_ADDRESS` - gRPC server address (default: `localhost:50051`); an explicit `grpcAddress` in the configuration takes precedence.
+- `STANTERPRISE_GRPC_ADDRESS` - gRPC server address; this configuration honors it and defaults to `grpc.smoke.observer.rocks:443` for local runs.
 - `STANTERPRISE_GRPC_ENABLED` - Enable/disable gRPC (default: `true`)
 
 ## Test Statistics

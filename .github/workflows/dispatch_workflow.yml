@@ -22,20 +22,31 @@ on:
         default: 4
         type: number
       playwright_args:
-        description: "Optional additional Playwright args (example: tests --grep @smoke)"
+        description: "Playwright test selection and options (empty runs the full suite, including intentional failures)"
         required: false
-        default: ""
+        default: "tests/ui/observer-ui-smoke.spec.ts tests/attachments.spec.ts --project=chromium"
         type: string
 
 run-name: "Run tests (${{ github.event.inputs.execution_type }}) - Shards: ${{ github.event.inputs.shards }} - Workers: ${{ github.event.inputs.workers }}"
+
+permissions:
+  contents: read
+
+env:
+  STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
+  STANTERPRISE_GRPC_TLS: "true"
+  STANTERPRISE_RUN_ID: gha-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+  STANTERPRISE_TEST_RUN_NAME: Playwright GHA ${{ github.run_id }} (attempt ${{ github.run_attempt }})
+  STANTERPRISE_META_MARKER: gha-smoke
+  STANTERPRISE_META_WORKFLOW_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  WORKERS: ${{ inputs.workers }}
+  PLAYWRIGHT_ARGS: ${{ inputs.playwright_args }}
 
 jobs:
   run-unsharded:
     if: ${{ github.event.inputs.execution_type == 'unsharded' }}
     runs-on: ubuntu-latest
-    env:
-      STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
-      WORKERS: ${{ github.event.inputs.workers }}
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -53,14 +64,13 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Ensure runner scripts are executable
-        run: chmod +x ./unsharded-run.sh
-
       - name: Run unsharded tests
         shell: bash
+        env:
+          STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
         run: |
           set -euo pipefail
-          PLAYWRIGHT_ARGS="${{ github.event.inputs.playwright_args }}"
+          node -e 'const key = process.env.STANTERPRISE_INGESTION_AUTH_KEY || ""; if (!/^[\x21-\x7e]{32,}$/.test(key)) { console.error("STANTERPRISE_INGESTION_AUTH_KEY must contain at least 32 printable, non-whitespace ASCII characters"); process.exit(1); }'
 
           if [[ -n "$PLAYWRIGHT_ARGS" ]]; then
             read -r -a EXTRA_ARGS <<< "$PLAYWRIGHT_ARGS"
@@ -68,7 +78,15 @@ jobs:
             EXTRA_ARGS=()
           fi
 
-          ./unsharded-run.sh "${EXTRA_ARGS[@]}"
+          npx playwright test "${EXTRA_ARGS[@]}"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results-unsharded-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 7
 
   prepare-shard-matrix:
     if: ${{ github.event.inputs.execution_type == 'sharded' }}
@@ -81,10 +99,10 @@ jobs:
       - name: Build shard matrix from input
         id: set-matrix
         shell: bash
+        env:
+          TOTAL_SHARDS: ${{ inputs.shards }}
         run: |
           set -euo pipefail
-
-          TOTAL_SHARDS='${{ github.event.inputs.shards }}'
 
           if ! [[ "$TOTAL_SHARDS" =~ ^[1-9][0-9]*$ ]]; then
             echo "Invalid shards input: $TOTAL_SHARDS"
@@ -100,9 +118,7 @@ jobs:
     needs: prepare-shard-matrix
     if: ${{ github.event.inputs.execution_type == 'sharded' }}
     runs-on: ubuntu-latest
-    env:
-      STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
-      WORKERS: ${{ github.event.inputs.workers }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -127,12 +143,12 @@ jobs:
       - name: Run shard ${{ matrix.shard }}/${{ needs.prepare-shard-matrix.outputs.total_shards }}
         shell: bash
         env:
-          STANTERPRISE_RUN_ID: ${{ github.run_id }}
-          STANTERPRISE_TEST_RUN_NAME: Sharded Test (GH Actions)
-          STANTERPRISE_META_MARKER: test
+          STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
+          SHARD: ${{ matrix.shard }}
+          TOTAL_SHARDS: ${{ needs.prepare-shard-matrix.outputs.total_shards }}
         run: |
           set -euo pipefail
-          PLAYWRIGHT_ARGS="${{ github.event.inputs.playwright_args }}"
+          node -e 'const key = process.env.STANTERPRISE_INGESTION_AUTH_KEY || ""; if (!/^[\x21-\x7e]{32,}$/.test(key)) { console.error("STANTERPRISE_INGESTION_AUTH_KEY must contain at least 32 printable, non-whitespace ASCII characters"); process.exit(1); }'
 
           if [[ -n "$PLAYWRIGHT_ARGS" ]]; then
             read -r -a EXTRA_ARGS <<< "$PLAYWRIGHT_ARGS"
@@ -140,4 +156,12 @@ jobs:
             EXTRA_ARGS=()
           fi
 
-          npx playwright test --shard="${{ matrix.shard }}/${{ needs.prepare-shard-matrix.outputs.total_shards }}" "${EXTRA_ARGS[@]}"
+          npx playwright test --shard="${SHARD}/${TOTAL_SHARDS}" "${EXTRA_ARGS[@]}"
+
+      - name: Upload shard test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 7

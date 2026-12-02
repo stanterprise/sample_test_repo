@@ -23,16 +23,19 @@ export default defineConfig({
   workers: process.env.WORKERS ? parseInt(process.env.WORKERS) : undefined,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: [
+    ["list"],
+    ["json", { outputFile: "test-results/results.json" }],
     [
       "@stanterprise/playwright-reporter",
       {
-        grpcAddress: "grpc.smoke.observer.rocks:443",
+        grpcAddress:
+          process.env.STANTERPRISE_GRPC_ADDRESS || "grpc.smoke.observer.rocks:443",
         // grpcHost: "localhost",
         // grpcAddress: "127.0.0.1:50051",
         tls: true,
         grpcTimeout: 30_000,
         verbose: false,
-        debug: true,
+        debug: !process.env.CI,
       },
     ],
   ], // Custom reporter for Stanterprise
