@@ -4,6 +4,8 @@ Comprehensive test suite for testing the `stanterprise-playwright-reporter`.
 
 ## Installation
 
+Use Node.js 24 to match CI.
+
 ```bash
 npm ci
 npx playwright install --with-deps chromium
@@ -15,7 +17,7 @@ The reporter dependency uses the published `@stanterprise/playwright-reporter` p
 
 The GitHub repository is `stanterprise/sample_test_repo` (the local directory is
 `PW_experiment`). Run **dispatch_workflow** from the Actions tab on the branch
-containing these changes.
+containing these changes. The test jobs use Node.js 24 on Ubuntu 24.04.
 
 - Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the production
   Observer ingestion key (at least 32 printable, non-whitespace ASCII characters).

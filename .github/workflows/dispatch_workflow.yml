@@ -45,7 +45,7 @@ env:
 jobs:
   run-unsharded:
     if: ${{ github.event.inputs.execution_type == 'unsharded' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -55,7 +55,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -90,7 +90,7 @@ jobs:
 
   prepare-shard-matrix:
     if: ${{ github.event.inputs.execution_type == 'sharded' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       shard_matrix: ${{ steps.set-matrix.outputs.shard_matrix }}
       total_shards: ${{ steps.set-matrix.outputs.total_shards }}
@@ -117,7 +117,7 @@ jobs:
   run-sharded:
     needs: prepare-shard-matrix
     if: ${{ github.event.inputs.execution_type == 'sharded' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -131,7 +131,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
