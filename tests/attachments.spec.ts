@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import path from "node:path";
 
 test.describe("Attachment Tests", { tag: "@attachments" }, () => {
   test("attach plain text and JSON", async () => {
@@ -49,5 +50,11 @@ test.describe("Attachment Tests", { tag: "@attachments" }, () => {
     });
 
     await expect(page).toHaveTitle(/Example Domain/);
+
+    test.info().attachments.push({
+      name: "spaces-mosaic.png",
+      contentType: "image/png",
+      path: path.join(__dirname, "fixtures", "spaces-mosaic.png"),
+    });
   });
 });
