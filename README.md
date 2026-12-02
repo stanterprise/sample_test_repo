@@ -33,9 +33,11 @@ containing these changes. The test jobs use Node.js 24 on Ubuntu 24.04.
 
 Leaving the Playwright arguments empty runs the entire suite, including tests
 that intentionally fail. A green workflow confirms the selected tests passed;
-the reporter can log delivery errors without failing Playwright. Also verify the
-run appears in Observer and its attachments are present in the DO Spaces bucket
-`observer-artifacts` and can be opened in the UI.
+the reporter can log delivery errors without failing Playwright. Verify the run
+appears in Observer and that you can download `spaces-smoke.txt` (128 KiB) from
+the UI. To confirm Spaces handled the upload, find `attachment uploaded to S3`
+for `spaces-smoke.txt` in the processor logs and check that the logged object key
+exists in `observer-artifacts`. Attachments smaller than 100 KiB stay inline.
 
 ## Observer UI Scale-Out
 

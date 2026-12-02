@@ -16,6 +16,13 @@ test.describe("Attachment Tests", { tag: "@attachments" }, () => {
     });
 
     expect(true).toBe(true);
+
+    // Keep this above Observer's 100 KiB inline cutoff.
+    test.info().attachments.push({
+      name: "spaces-smoke.txt",
+      contentType: "text/plain",
+      body: Buffer.alloc(128 * 1024, "Observer Spaces smoke test\n"),
+    });
   });
 
   test("attach from test.step", async () => {
