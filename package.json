@@ -4,6 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "load:plan": "node ./scripts/observer-load.cjs --plan-only",
+    "load:run": "node ./scripts/observer-load.cjs",
+    "load:verify": "node --test scripts/observer-load.test.cjs",
     "generate:observer-ui": "node ./scripts/generate-observer-ui-suite.mjs",
     "test:observer-ui:smoke": "npx playwright test tests/ui/observer-ui-smoke.spec.ts --project=chromium",
     "test:observer-ui": "npx playwright test tests/ui tests/generated/observer-ui --project=chromium --grep @observer-ui"
@@ -13,10 +16,10 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
-    "@playwright/test": "^1.52.0",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^22.15.29"
   },
   "dependencies": {
-    "@stanterprise/playwright-reporter": "^1.0.1"
+    "@stanterprise/playwright-reporter": "1.2.0"
   }
 }

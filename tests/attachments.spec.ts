@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import path from "node:path";
 
 test.describe("Attachment Tests", { tag: "@attachments" }, () => {
   test("attach plain text and JSON", async () => {
@@ -16,6 +17,13 @@ test.describe("Attachment Tests", { tag: "@attachments" }, () => {
     });
 
     expect(true).toBe(true);
+
+    // Keep this above Observer's 100 KiB inline cutoff.
+    test.info().attachments.push({
+      name: "spaces-smoke.txt",
+      contentType: "text/plain",
+      body: Buffer.alloc(128 * 1024, "Observer Spaces smoke test\n"),
+    });
   });
 
   test("attach from test.step", async () => {
@@ -42,5 +50,11 @@ test.describe("Attachment Tests", { tag: "@attachments" }, () => {
     });
 
     await expect(page).toHaveTitle(/Example Domain/);
+
+    test.info().attachments.push({
+      name: "spaces-mosaic.png",
+      contentType: "image/png",
+      path: path.join(__dirname, "fixtures", "spaces-mosaic.png"),
+    });
   });
 });

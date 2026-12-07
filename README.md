@@ -2,6 +2,62 @@
 
 Comprehensive test suite for testing the `stanterprise-playwright-reporter`.
 
+## Installation
+
+Use Node.js 24 to match CI.
+
+```bash
+npm ci
+npx playwright install --with-deps chromium
+```
+
+The reporter dependency uses the published `@stanterprise/playwright-reporter` package.
+
+## GitHub Actions verification
+
+The GitHub repository is `stanterprise/sample_test_repo` (the local directory is
+`PW_experiment`). Run **dispatch_workflow** from the Actions tab on the branch
+containing these changes. The test jobs use Node.js 24 on Ubuntu 24.04.
+
+- Set the repository secret `STANTERPRISE_INGESTION_AUTH_KEY` to the production
+  Observer ingestion key (at least 32 printable, non-whitespace ASCII characters).
+- Start with `execution_type=unsharded` and the default Playwright arguments:
+  `tests/ui/observer-ui-smoke.spec.ts tests/attachments.spec.ts --project=chromium`.
+  These run the focused UI test and three attachment tests. The screenshot test
+  also requires access to `https://example.com`.
+- Choose `execution_type=sharded` to distribute the same tests across the selected
+  number of jobs. All shards share one Observer run ID; workflow reruns use a new ID.
+- Results are sent over TLS to `grpc.observer.rocks:443`, marked `MARKER=gha-smoke`,
+  and linked to the workflow through `WORKFLOW_URL` metadata. JSON results and
+  attachments are retained as GitHub artifacts for seven days.
+
+Leaving the Playwright arguments empty runs the entire suite, including tests
+that intentionally fail. A green workflow confirms the selected tests passed;
+the reporter can log delivery errors without failing Playwright. Verify the run
+appears in Observer and that you can download `spaces-smoke.txt` (128 KiB) from
+the UI. To confirm Spaces handled the upload, find `attachment uploaded to S3`
+for `spaces-smoke.txt` in the processor logs and check that the logged object key
+exists in `observer-artifacts`. The generated `spaces-mosaic.png` fixture
+exercises file-backed uploads, S3 image thumbnails, and full-size viewing.
+Attachments smaller than 100 KiB stay inline.
+
+Reporter 1.2.0 reads file-backed `path` attachments on the runner and sends
+their bytes. Its default limits are 10 MiB per attachment and 30 MiB total
+per test or step.
+
+## Observer projected-load and stress suites
+
+The separate [Observer workload suites](workloads/observer-load/README.md) generate
+3,000 projected-load tests or 6,000 stress tests: mostly 5-20 steps each, with
+4/8 heavy cases of 5,000-20,000 nested steps. Run them through the manual **Observer workload** GitHub Actions
+workflow, starting with its small `smoke` profile. These suites are excluded from
+the normal Playwright configuration and existing dispatch workflow.
+
+**Short workload target:** four concurrent GHA jobs, 174,900 / 349,800 step
+events, and a 45-minute execution budget per job. The one-hour target depends on
+runner availability and RPC latency, not just a timeout setting. See the guide
+for assumptions, batching and artifacts for subsequent Observer API/UI analysis.
+
 ## Observer UI Scale-Out
 
 The repository now includes a reusable page object pattern for synthetic but fully interactive Playwright UI coverage:
@@ -244,9 +300,18 @@ The `stanterprise-playwright-reporter` should capture and report:
 
 ## Configuration
 
+The checked-in configuration uses `grpc.smoke.observer.rocks:443` with TLS
+and `grpcTimeout: 30000` (a 30-second deadline per gRPC attempt). Large suites
+upload their complete test tree at run start, which can exceed the reporter's
+default 1-second deadline. This client deadline is independent of ingress
+proxy timeouts.
+
+Set `STANTERPRISE_INGESTION_AUTH_KEY` through your shell or CI secret store
+to match the smoke release's ingestion key. Do not commit the key.
+
 The reporter can be configured via environment variables:
 
-- `STANTERPRISE_GRPC_ADDRESS` - gRPC server address (default: `localhost:50051`)
+- `STANTERPRISE_GRPC_ADDRESS` - gRPC server address; this configuration honors it and defaults to `grpc.smoke.observer.rocks:443` for local runs.
 - `STANTERPRISE_GRPC_ENABLED` - Enable/disable gRPC (default: `true`)
 
 ## Test Statistics

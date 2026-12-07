@@ -1,0 +1,134 @@
+name: Observer workload
+run-name: "Observer ${{ inputs.suite }} workload (${{ github.run_id }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "smoke: 4 tests; projected: 3,000 tests/87,450 steps; stress: 6,000 tests/174,900 steps"
+        type: choice
+        default: smoke
+        options: [smoke, projected, stress]
+      jobs:
+        description: "GHA job count (auto: smoke=1, projected=4, stress=4)"
+        type: choice
+        default: auto
+        options: [auto, "1", "2", "4", "8", "16"]
+      parallel_jobs:
+        description: "Maximum concurrent senders; account runner quotas may lower this"
+        type: choice
+        default: "4"
+        options: ["1", "4", "8", "16", "32", "64"]
+      workers:
+        description: "Playwright workers per 25-test batch (does not parallelize reporter RPCs)"
+        type: choice
+        default: "2"
+        options: ["1", "2", "4"]
+      confirm_large_load:
+        description: "Required for projected/stress: I accept large DB growth and GHA usage"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: observer-load-observer-rocks
+  cancel-in-progress: false
+
+env:
+  STANTERPRISE_GRPC_ADDRESS: grpc.observer.rocks:443
+  STANTERPRISE_GRPC_TLS: "true"
+  STANTERPRISE_RUN_ID: load-${{ inputs.suite }}-${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
+  STANTERPRISE_META_WORKFLOW_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  LOAD_SUITE: ${{ inputs.suite }}
+  LOAD_JOBS: ${{ inputs.jobs }}
+  LOAD_WORKERS: ${{ inputs.workers }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate opt-in and ingestion secret
+        env:
+          CONFIRMED: ${{ inputs.confirm_large_load }}
+          STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
+        run: |
+          node -e '
+            if (process.env.LOAD_SUITE !== "smoke" && process.env.CONFIRMED !== "true")
+              throw new Error("Confirm the large workload before dispatching projected/stress");
+            if (!/^[\x21-\x7e]{32,}$/.test(process.env.STANTERPRISE_INGESTION_AUTH_KEY || ""))
+              throw new Error("Missing or invalid STANTERPRISE_INGESTION_AUTH_KEY secret");
+          '
+      - name: Write exact workload manifest and matrix
+        id: plan
+        run: node scripts/observer-load.cjs --plan-only --suite="$LOAD_SUITE" --jobs="$LOAD_JOBS" --workers="$LOAD_WORKERS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: load-manifest-${{ github.run_attempt }}
+          path: load-results/manifest.json
+          retention-days: 7
+
+  load:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel_jobs) }}
+      matrix:
+        job: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Run bounded Playwright batches and drain reporting
+        env:
+          STANTERPRISE_INGESTION_AUTH_KEY: ${{ secrets.STANTERPRISE_INGESTION_AUTH_KEY }}
+          JOB_INDEX: ${{ matrix.job }}
+          JOBS: ${{ needs.prepare.outputs.jobs }}
+        run: node scripts/observer-load.cjs --report --suite="$LOAD_SUITE" --jobs="$JOBS" --job-index="$JOB_INDEX" --workers="$LOAD_WORKERS"
+      - name: Retain counts, timings and transport logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: load-job-${{ matrix.job }}-${{ github.run_attempt }}
+          path: load-results/
+          if-no-files-found: error
+          retention-days: 7
+
+  summarize:
+    if: ${{ always() && needs.prepare.result == 'success' }}
+    needs: [prepare, load]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: load-job-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: load-results
+      - name: Verify every planned test and step count
+        run: node scripts/summarize-observer-load.cjs load-results "$LOAD_SUITE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-campaign-${{ github.run_attempt }}
+          path: load-results/campaign.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "noEmit": true
+  },
+  "include": ["playwright.load.config.ts", "workloads/observer-load/**/*.ts", "workloads/observer-load/model.cjs"]
+}
