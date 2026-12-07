@@ -1,0 +1,188 @@
+# Observer ingestion workloads
+
+These are real Playwright tests using the published Stanterprise reporter, not
+direct synthetic gRPC calls. They require **no browser**, external website, or
+application actions: the target is Observer's ingestion, persistence and eventual
+API/UI representation of large step trees. Normal `playwright.config.ts` and the
+existing workflow do not discover this directory.
+
+## Suites
+
+| Suite | Tests | Ordinary steps/test | Heavy tests | Maximum heavy depth | Total user steps | Step begin/end events |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| `smoke` | 4 | 25 / 50 / 75 / 100 | 0 | 30 (smoke) | 250 | 500 |
+| `projected` | 3,000 | 5 / 10 / 15 / 20 | 4 | 30 | 87,450 | 174,900 |
+| `stress` | 6,000 | 5 / 10 / 15 / 20 | 8 | 60 | 174,900 | 349,800 |
+
+These are **short mixed workloads**, replacing the earlier all-heavy soak suites.
+Test cardinality is preserved for API/UI scale testing, but **not every test has
+5,000-20,000 steps anymore**. Projected has one heavy case at each of 5,000,
+10,000, 15,000 and 20,000 steps; stress has two of each. Heavy depths are
+1 / 5 / 15 / 30 for projected and 1 / 10 / 30 / 60 for stress. Ordinary depths
+are 1 / 2 / 3 / 5 and 1 / 3 / 5 / 10, respectively.
+
+Heavy cases are spread through the campaign, one per default projected job and
+two per stress job. Each stress job gets 25,000 heavy steps in total. Use the
+`@heavy` tag or `load.kind=heavy` annotation to find them in the inventory/UI.
+
+Parent steps count toward the budget; all `test.step` begin/end callbacks are
+counted independently. Playwright's automatic hook steps are additional and
+recorded separately. Including lifecycle events but excluding automatic hooks,
+the profiles send at least **181,140 / 362,280 reporter events**, down from
+75 / 150 million step events alone. There are no retries, intentional failures,
+attachments, screenshots, traces, HTML reports or full step-tree JSON artifacts.
+
+Spec registration is deterministic and compact: no thousands of generated source
+files are needed. Titles/tags identify the profile, case, step budget and depth;
+annotations carry the expected values. Steps have unique ordinal titles and are
+awaited sequentially, forming repeated nested chains (with a shorter final chain
+when necessary). Depth 1 stresses wide lists; deeper tiers stress ancestry.
+
+## Run through GitHub Actions
+
+1. Commit and push these changes to `stanterprise/sample_test_repo`. GitHub must
+   know the **Observer workload** workflow on the default branch before it can be
+   dispatched through the UI/CLI; select the desired ref once it is registered.
+2. Set the existing repository secret `STANTERPRISE_INGESTION_AUTH_KEY`.
+   The workflow targets `grpc.observer.rocks:443` using TLS, for the test instance
+   at <https://observer.rocks>. It never prints the key.
+3. Dispatch **Observer workload** with `suite=smoke` first. This exercises the
+   entire reporter/transport path, unlike an offline validation.
+4. Dispatch `projected`, then `stress` separately, selecting
+   `confirm_large_load=true`. `jobs=auto` creates **four jobs** for either suite
+   (one for smoke), and `parallel_jobs=4` starts all four together, subject to
+   your account's runner quota. `workers=2` controls
+   local test generation (allowed: 1, 2, 4).
+
+Example (these commands **launch real load**, not a dry run):
+
+```bash
+gh workflow run observer-load.yml --repo stanterprise/sample_test_repo \
+  --ref <branch> -f suite=smoke
+
+gh workflow run observer-load.yml --repo stanterprise/sample_test_repo \
+  --ref <branch> -f suite=projected -f jobs=auto \
+  -f parallel_jobs=4 -f workers=2 -f confirm_large_load=true
+
+gh workflow run observer-load.yml --repo stanterprise/sample_test_repo \
+  --ref <branch> -f suite=stress -f jobs=auto \
+  -f parallel_jobs=4 -f workers=2 -f confirm_large_load=true
+```
+
+The workflow is manual-only, serialized against other runs of this workflow,
+and does not cancel an active campaign when another is dispatched. Other
+workflows/users can still send traffic. Matrix jobs do not cancel each other on
+failure, so partial evidence is retained. Cancel the workflow explicitly if the
+instance is being overwhelmed.
+
+### One-hour target and its limits
+
+The target is **one hour per suite**, not one hour for both suites combined.
+With four simultaneous jobs, a 20 ms average RPC time and a conservative
+5 seconds of generation/startup overhead per batch, the busiest projected job
+is budgeted at about **24 minutes**, and stress at about **38 minutes**. These are
+estimates, **not measurements of the deployed instance**. They include two
+automatic Playwright hook steps per test in addition to the planned user steps.
+
+The runner allows **45 minutes per job**, including all batch generation and
+reporter drain, with **20 minutes maximum per batch**. GHA load jobs have a
+**50-minute timeout**, and preparation/summary jobs have 5 minutes each. This
+leaves room for setup and artifacts around the execution budget. Timeout means
+**failure/incomplete**, never a successful truncated workload.
+
+The target assumes all four runners are available together. GHA queue delays,
+workflow concurrency waiting, fewer concurrent jobs, slower RPCs or downstream
+processing backlog can still prevent completion/availability in the UI within
+one hour. The deadline caps sending; it cannot guarantee persistence latency.
+The suites still create 3,000/6,000 tests and substantial step trees; ensure
+storage/retention is provisioned. These scripts never delete Observer data.
+
+Reporter 1.2.0 sends **one RPC at a time per Playwright process** and its queue
+has no backpressure. Increasing Playwright workers does not increase its RPC
+concurrency. Approximate source capacity is concurrent jobs / RPC round-trip
+seconds. For example, four jobs at 20 ms can only offer about 200 events/s; such a
+run cannot demonstrate 1,000 events/s processor capacity. Monitor actual
+ingestion/processing rates and increase simultaneous jobs if needed.
+
+## Why 25-test batches?
+
+One long reporter process retains both Playwright's step objects and queued
+protobuf messages. Each process now runs **25 tests** (four for smoke), with at
+most one heavy case and **20,500 user steps**. This reduces process startup
+overhead while retaining a smaller memory bound than the old all-heavy batches.
+It fully drains the reporter before the next process starts; no cases are
+discarded or sampled at runtime.
+
+- Playwright `--shard` identifies **logical batches**, not GHA jobs: projected
+  has 120 shards, stress 240. The four GHA jobs run 30/60 batches each, with
+  disjoint round-robin assignments.
+- All jobs/batches share `load-<suite>-<repository id>-<workflow run id>-<attempt>`.
+  Each batch has its own execution ID and sends normal `run.start`/`run.end`
+  events with the correct total logical-shard count.
+- Observer should show **one logical run** with 3,000 or 6,000 tests and many
+  executions/shards, not hundreds of unrelated runs.
+- GHA reruns get a fresh run ID. Use **Re-run all jobs**, not only failed jobs:
+  a failed-jobs-only rerun would intentionally lack the other tests in its new
+  logical run and the final completeness check will fail.
+- This tests repeated shard finalization while other shards are active. It
+  **does not** benchmark one enormous 3,000-test `run.start` payload or one
+  uninterrupted reporter process. Do not compare its wall rate directly to a
+  processor-only benchmark.
+
+## Artifacts and later analysis
+
+Artifacts are retained for seven days:
+
+- `load-manifest-*`: exact case inventory, budgets, depths, total tests/steps.
+- `load-job-*`: `job-NNN/summary.json` with batch timings (including queue drain),
+  execution IDs and per-test results; `batch-NNNN/counts.json` with actual
+  Playwright IDs, begin/end counts, maximum depth, status and generation duration;
+  `playwright.log` with transport diagnostics.
+- `load-campaign-*`: `campaign.json`, written only after all jobs, logical batches,
+  cases and counts are present exactly once. The GHA summary includes the run ID
+  and an average **source** event rate, including startup and queued job gaps.
+
+Known reporter delivery errors cause a nonzero job result, even though the
+published reporter itself can swallow them. Missing counts, empty shards,
+duplicate cases, wrong depth/count, test failure, timeout or incomplete reporter
+shutdown also fail validation. This checking is tied to the pinned reporter
+1.2.0; `npm run load:verify` exercises successful drain and authentication failure
+using an isolated loopback gRPC server.
+
+A green workflow establishes complete generation and reporting without detected
+transport errors, **not** durable processing correctness. After ingestion ends:
+
+1. Wait for the Observer processor backlog to drain; record ingestion/processor
+   event rates, pending messages, retries/DLQ, CPU/RSS and database pool/load.
+2. Find the run by its ID or `MARKER=observer-load-projected` /
+   `observer-load-stress`; `WORKFLOW_URL` links back to GHA.
+3. Use the API's pagination to compare every test/attempt against the manifest
+   and actual Playwright IDs. Expect 3,000/6,000 passing tests, retry index 0,
+   matching step counts/depth, no stuck running executions and coherent stats.
+   Account for automatic hook steps using `begins`/`ends`, not only `userEnds`.
+4. In the web UI inspect shallow/wide, medium and deepest cases, expand nested
+   branches and verify titles, parent links, completion state, pagination and
+   responsiveness. This suite produces that data; it does not automate UI checks.
+
+## Local/offline verification
+
+Node.js 24 and `npm ci` are sufficient; no browser install is needed.
+
+```bash
+npm run load:plan -- --suite=projected
+npm run load:plan -- --suite=stress --out=load-results/stress-plan
+npm run load:verify
+npm run load:run -- --suite=smoke --out=load-results/local-smoke
+
+# Execute batches containing the largest/deepest cases WITHOUT reporting:
+npm run load:run -- --suite=projected --batch=94 --out=load-results/projected-check
+npm run load:run -- --suite=stress --batch=94 --out=load-results/stress-check
+
+# Enumerate all test definitions without generating steps or sending events:
+OBSERVER_LOAD_SUITE=projected npx playwright test -c playwright.load.config.ts --list --reporter=list
+```
+
+Reporting is **off by default**, even if normal reporter environment variables
+are present. Only `load:run -- --report` enables it; live execution additionally
+requires explicit gRPC address and auth key. Offline `--batch` cannot be combined
+with `--report`. Use fresh output directories to avoid mixing campaigns.

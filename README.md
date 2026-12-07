@@ -45,6 +45,19 @@ Reporter 1.2.0 reads file-backed `path` attachments on the runner and sends
 their bytes. Its default limits are 10 MiB per attachment and 30 MiB total
 per test or step.
 
+## Observer projected-load and stress suites
+
+The separate [Observer workload suites](workloads/observer-load/README.md) generate
+3,000 projected-load tests or 6,000 stress tests: mostly 5-20 steps each, with
+4/8 heavy cases of 5,000-20,000 nested steps. Run them through the manual **Observer workload** GitHub Actions
+workflow, starting with its small `smoke` profile. These suites are excluded from
+the normal Playwright configuration and existing dispatch workflow.
+
+**Short workload target:** four concurrent GHA jobs, 174,900 / 349,800 step
+events, and a 45-minute execution budget per job. The one-hour target depends on
+runner availability and RPC latency, not just a timeout setting. See the guide
+for assumptions, batching and artifacts for subsequent Observer API/UI analysis.
+
 ## Observer UI Scale-Out
 
 The repository now includes a reusable page object pattern for synthetic but fully interactive Playwright UI coverage:
