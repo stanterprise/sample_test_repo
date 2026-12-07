@@ -53,10 +53,11 @@ The separate [Observer workload suites](workloads/observer-load/README.md) gener
 workflow, starting with its small `smoke` profile. These suites are excluded from
 the normal Playwright configuration and existing dispatch workflow.
 
-**Short workload target:** four concurrent GHA jobs, 174,900 / 349,800 step
-events, and a 45-minute execution budget per job. The one-hour target depends on
-runner availability and RPC latency, not just a timeout setting. See the guide
-for assumptions, batching and artifacts for subsequent Observer API/UI analysis.
+**Completion first:** 174,900 / 349,800 step events run without a custom batch
+or job deadline; each batch drains its reporter queue completely, and artifacts
+record the measured duration. GitHub-hosted load jobs remain subject to the
+platform's six-hour limit. See the guide for assumptions, batching and artifacts
+for subsequent Observer API/UI analysis.
 
 ## Observer UI Scale-Out
 
